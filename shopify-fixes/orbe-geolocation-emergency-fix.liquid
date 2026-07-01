@@ -1,0 +1,99 @@
+{% comment %}
+  EMERGENCY FIX — Koops geolocation / UK market reset
+
+  Add this snippet to theme.liquid in <head>, BEFORE the Orbe app embed loads.
+  Online Store → Themes → Edit code → layout/theme.liquid
+
+  What it fixes:
+  - Stops Orbe from re-opening the popup and auto-submitting Europe/Spanish
+    after a shopper manually chose United Kingdom (/en-gb).
+  - Locks country/language cookies on the UK market.
+{% endcomment %}
+
+<script>
+(function () {
+  'use strict';
+
+  var UK_CODE = 'GB';
+  var UK_PREFIX = '/en-gb';
+  var COOKIE_DAYS = 60;
+  var MAX_AGE = COOKIE_DAYS * 24 * 60 * 60;
+
+  function setCookie(name, value) {
+    document.cookie =
+      name + '=' + encodeURIComponent(value) +
+      '; path=/' +
+      '; max-age=' + MAX_AGE +
+      '; SameSite=Lax';
+  }
+
+  function onUkMarket() {
+    return window.location.pathname === UK_PREFIX ||
+      window.location.pathname.indexOf(UK_PREFIX + '/') === 0;
+  }
+
+  function lockUkPreference() {
+    if (!onUkMarket()) return;
+
+    setCookie('mdApp_countryCodeDomain', UK_CODE);
+    setCookie('mdApp_showRecommendationLang', 'en');
+    setCookie('mdApp_cookieModalTime', 'true');
+
+    try {
+      sessionStorage.setItem('orbeShopNow', 'true');
+    } catch (e) {}
+  }
+
+  function forceUkFormValues() {
+    if (!onUkMarket()) return;
+
+    var countryInput = document.getElementById('orbe-country-selector-popup-id');
+    var langInput = document.getElementById('orbe-lang-selector-popup-id');
+    var countryBtn = document.getElementById('md-form__select__country');
+    var langBtn = document.getElementById('md-form__select__language');
+    var gbLink = document.querySelector('#orbe-country-GB .md-form__select__country__list-link');
+
+    if (countryInput) countryInput.value = UK_CODE;
+    if (langInput) langInput.value = 'en';
+    if (countryBtn) countryBtn.dataset.value = UK_CODE;
+    if (langBtn) langBtn.dataset.value = 'en';
+
+    if (gbLink && countryBtn) {
+      var label = gbLink.querySelector('.md-form__select__span');
+      if (label) {
+        countryBtn.innerHTML =
+          '<div class="md-form__select__country__list-link-wrapper">' +
+          '<span class="md-form__select__span">' + label.textContent + '</span>' +
+          '</div>';
+      }
+    }
+  }
+
+  function patchOrbeForm() {
+    var form = document.getElementById('md-modal__form__id');
+    if (!form || form.dataset.koopsUkPatch === 'true') return;
+    form.dataset.koopsUkPatch = 'true';
+
+    form.addEventListener('submit', function () {
+      if (onUkMarket()) forceUkFormValues();
+    }, true);
+
+    if (onUkMarket()) {
+      forceUkFormValues();
+      var countryInput = document.getElementById('orbe-country-selector-popup-id');
+      if (countryInput) {
+        new MutationObserver(forceUkFormValues).observe(countryInput, {
+          attributes: true,
+          attributeFilter: ['value']
+        });
+      }
+    }
+  }
+
+  lockUkPreference();
+  document.addEventListener('DOMContentLoaded', function () {
+    lockUkPreference();
+    patchOrbeForm();
+  });
+})();
+</script>
